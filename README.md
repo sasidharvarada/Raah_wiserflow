@@ -4,6 +4,8 @@
 
 **Pitch deck:** [docs/Raah_TeamAwaaz_Deck.pdf](docs/Raah_TeamAwaaz_Deck.pdf)
 
+**🎥 Demo video:** https://youtu.be/22vNaeGCgPA
+
 **Live demo:** _https://raah-wiserflow.onrender.com/_
 
 **🏠 Today: a personal dashboard.** Each time you open Raah you see a greeting, today's suitable openings with an **Apply manually** button (Raah opens the official or search page; you apply yourself, with no auto-applying), an application tracker (Saved, Applied, Interview, Offer, Rejected), today's 3 tasks, a streak, upcoming deadlines, and a **voice interview debrief** ("Today I had my interview with BEL, they asked about ADC, I was weak on RTOS"). The debrief updates the tracker and suggests what to practise. Your profile is saved in the browser. Connected accounts: Voice ✓, Resume ✓; GitHub and LinkedIn coming soon.
