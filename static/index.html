@@ -21,7 +21,8 @@
 </header>
 
 <nav>
-  <button data-tab="profile" class="active">1. Profile</button>
+  <button data-tab="today" class="active">🏠 Today</button>
+  <button data-tab="profile">1. Profile</button>
   <button data-tab="opps">2. Opportunities</button>
   <button data-tab="sprint">3. Sprint</button>
   <button data-tab="interview">4. Mock interview</button>
@@ -30,7 +31,12 @@
 
 <main>
   <!-- PROFILE -->
-  <section id="profile" class="tab active">
+  <!-- TODAY DASHBOARD -->
+  <section id="today" class="tab active">
+    <div id="todayBox"></div>
+  </section>
+
+  <section id="profile" class="tab">
     <h2>Tell me about yourself</h2>
     <p class="hint">Say what you studied, what you've built, whether you want government exams, private jobs or both, where, and your timeline. Hindi-English mix is fine.</p>
     <div class="mic-row">
@@ -99,7 +105,7 @@
   </section>
 </main>
 
-<footer>Raah · Build for Bharat prototype · Voice: Whisper (AI mode) or browser speech (Free mode)</footer>
+<footer>Raah · Team Awaaz · Build for Bharat prototype · Voice: Whisper (AI mode) or browser speech (Free mode) · <a href="#" id="resetDemo">Reset demo data</a></footer>
 <script src="/static/app.js"></script>
 </body>
 </html>

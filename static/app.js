@@ -154,7 +154,8 @@ async function buildProfile() {
     state.matches = await api("/api/match", { profile: state.profile });
   } catch { pill(""); toast("Something went wrong. Please try again."); return; }
   pill("");
-  renderProfile(); renderOpps(); renderPrepHome();
+  save("raah_profile", state.profile);
+  renderProfile(); renderOpps(); renderPrepHome(); renderToday();
   const p = state.profile, g = state.matches.filter((m) => m.fit === "green").length,
         o = state.matches.filter((m) => m.fit === "orange").length;
   const who = [p.year, p.branch].filter(Boolean).join(" ");
@@ -214,6 +215,7 @@ function handleCommand(text) {
     if (!state.profile) { toast("Build your profile first."); showTab("profile"); speak("Please build your profile first."); return; }
     planSprint(id); return;
   }
+  if (/dashboard|today|home/.test(t)) { showTab("today"); renderToday(); return; }
   if (/interview|mock/.test(t)) { showTab("interview"); renderPrepHome(); speak("Pick a role to practise."); return; }
   voiceFilter(t);
 }
@@ -432,7 +434,8 @@ async function useResume(file, demo) {
     state.profile = p;
     $("#resumeInfo").textContent = `✓ Read ${res.source} (${res.chars} characters). Profile updated.`;
     state.matches = await api("/api/match", { profile: p });
-    renderProfile(); renderOpps(); renderPrepHome();
+    save("raah_profile", p); save("raah_resume", res.source);
+    renderProfile(); renderOpps(); renderPrepHome(); renderToday();
     const g = state.matches.filter((m) => m.fit === "green").length;
     speak(`Resume read. I found ${p.skills.length} skills and ${g} strong matches.`);
   } catch (e) { pill(""); toast(String(e.message || e)); }
@@ -440,12 +443,147 @@ async function useResume(file, demo) {
 $("#resumeFile").onchange = (e) => e.target.files[0] && useResume(e.target.files[0], false);
 $("#btnDemoResume").onclick = () => useResume(null, true);
 
+// ---------- TODAY: personal dashboard ----------
+state.apps = load("raah_apps", {});           // id -> {status, date, asked:[], weak:[]}
+const todayKey = () => new Date().toISOString().slice(0, 10);
+const saveApps = () => save("raah_apps", state.apps);
+function setStatus(id, status) {
+  state.apps[id] = { ...(state.apps[id] || {}), status, date: todayKey() };
+  saveApps();
+  const o = oppById(id);
+  if (status === "Applied") { state.logs.unshift({ text: `Applied manually: ${o.title}`, tag: "applied", logged_at: new Date().toISOString().slice(0, 16) }); save("raah_logs", state.logs); renderLogs(); }
+  renderToday();
+}
+function openApply(id) {
+  const o = oppById(id), link = (o.links || [])[0];
+  if (link) window.open(link.url, "_blank", "noopener");
+  if (!state.apps[id]) { state.apps[id] = { status: "Saved", date: todayKey() }; saveApps(); }
+  toast("Opened the official page. Apply there yourself, then tap \"I applied\".");
+  renderToday();
+}
+function streak() {
+  const days = new Set(state.logs.map((l) => (l.logged_at || "").slice(0, 10)));
+  let n = 0; const d = new Date();
+  while (days.has(d.toISOString().slice(0, 10))) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+function dailyTasks() {
+  const pool = state.matches.filter((m) => m.fit !== "red" && m.days_left >= 0 && !(state.apps[m.id] && state.apps[m.id].status !== "Saved"))
+    .sort((a, b) => a.days_left - b.days_left);
+  const first = pool[0], gapOpp = state.matches.find((m) => m.fit === "orange");
+  return [
+    first ? { id: "apply", text: `Apply to ${first.title} (${first.days_left} days left)`, go: () => openApply(first.id) } :
+            { id: "apply", text: "Review your saved applications", go: () => {} },
+    gapOpp ? { id: "learn", text: `Revise "${gapOpp.gaps[0] || gapOpp.topics[0]}" for ${gapOpp.title}`, go: () => openPrep(gapOpp.id) } :
+             { id: "learn", text: "Revise one key topic", go: () => showTab("interview") },
+    { id: "mock", text: "Do one 5-question voice mock round", go: () => openPrep((first || state.matches[0]).id) },
+  ];
+}
+function renderToday() {
+  const box = $("#todayBox"); if (!box) return;
+  const dateStr = new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" });
+  if (!state.profile) {
+    box.innerHTML = `<div class="panel"><h3>👋 Welcome to Raah · ${esc(dateStr)}</h3>
+      <p>This is your personal dashboard. Set up your profile once and every day you'll see suitable openings, your tasks and your interview progress.</p>
+      <div class="row"><button class="primary" onclick="showTab('profile')">🎤 Speak my profile</button>
+      <button class="ghost" onclick="useResume(null,true)">📄 Use demo resume</button>
+      <button class="ghost" onclick="$('#profileText').value=DEMO;showTab('profile');buildProfile()">Use demo student</button></div>
+      <div class="section"><b>Connected</b>${connHtml()}</div></div>`;
+    return;
+  }
+  const p = state.profile, apps = state.apps;
+  const applied = Object.values(apps).filter((a) => ["Applied", "Interview", "Offer"].includes(a.status)).length;
+  const interviews = Object.values(apps).filter((a) => a.status === "Interview").length;
+  const mocks = state.logs.filter((l) => /^Mock interview/.test(l.text)).length;
+  const openings = state.matches.filter((m) => m.fit !== "red" && m.days_left >= 0 && !apps[m.id])
+    .sort((a, b) => (a.fit === b.fit ? 0 : a.fit === "green" ? -1 : 1) || a.days_left - b.days_left).slice(0, 5);
+  const tKey = "raah_tasks_" + todayKey(), tDone = load(tKey, []), tasks = dailyTasks();
+  const tracked = Object.entries(apps).map(([id, a]) => ({ id, a, o: oppById(id) })).filter((x) => x.o);
+  const upcoming = state.matches.filter((m) => m.fit !== "red" && m.days_left >= 0).sort((a, b) => a.days_left - b.days_left).slice(0, 3);
+  box.innerHTML = `
+    <div class="hello"><div><h2>Good ${new Date().getHours() < 12 ? "morning" : new Date().getHours() < 17 ? "afternoon" : "evening"}${p.name ? ", " + esc(p.name) : ""} 👋</h2>
+      <div class="meta">${esc(dateStr)} · ${esc([p.year, p.branch].filter(Boolean).join(" ")) || "Your profile"}</div></div>
+      <button class="ghost small" id="tRead">🔊 Read my day</button></div>
+    <div class="stats">
+      <div class="stat"><b>${applied}</b><span>Applied</span></div>
+      <div class="stat"><b>${interviews}</b><span>Interviews</span></div>
+      <div class="stat"><b>${mocks}</b><span>Mock rounds</span></div>
+      <div class="stat"><b>${streak()}🔥</b><span>Day streak</span></div></div>
+
+    <div class="panel"><h3>✅ Today's 3 tasks</h3>
+      ${tasks.map((t) => `<label class="task ${tDone.includes(t.id) ? "done" : ""}"><input type="checkbox" data-t="${t.id}" ${tDone.includes(t.id) ? "checked" : ""}>
+        <span>${esc(t.text)}</span> <button class="ghost small" data-go="${t.id}" style="margin-left:auto">Go</button></label>`).join("")}</div>
+
+    <div class="panel"><h3>💼 Today's openings for you <span class="meta">You apply yourself; Raah never auto-applies</span></h3>
+      ${openings.map((m) => { const [uc, ut] = urgency(m.days_left); return `<div class="orow">
+        <div class="t"><b>${esc(m.title)} <span class="badge ${m.fit}">${m.fit}</span></b>
+          <span class="meta">${esc(m.org)} · ${esc(m.location)}</span> <span class="urg ${uc}">${ut}</span></div>
+        <button class="primary small" onclick="openApply('${m.id}')">Apply manually ↗</button>
+        <button class="ghost small" onclick="openPrep('${m.id}')">Prepare</button></div>`; }).join("") ||
+        `<p class="meta">You've acted on all your matches. 🎉 Check the Opportunities tab for more.</p>`}
+      <p class="meta">Sample listings for this prototype. "Apply manually" opens the official or search page.</p></div>
+
+    <div class="panel"><h3>📋 My applications</h3>
+      ${tracked.length ? tracked.map(({ id, a, o }) => `<div class="orow">
+        <div class="t"><b>${esc(o.title)}</b><span class="meta">${esc(o.org)} · updated ${esc(a.date)}</span>
+          ${(a.asked || []).length ? `<div class="qasked"><b>They asked:</b> ${a.asked.map(esc).join("; ")}${(a.weak || []).length ? `<br><b>Weak areas:</b> ${a.weak.map(esc).join("; ")}` : ""}</div>` : ""}</div>
+        <span class="status ${a.status}">${a.status}</span>
+        ${a.status === "Saved" ? `<button class="primary small" onclick="setStatus('${id}','Applied')">✓ I applied</button>` : ""}
+        <select class="mini" onchange="setStatus('${id}', this.value)">${["Saved", "Applied", "Interview", "Offer", "Rejected"].map((s) =>
+          `<option ${s === a.status ? "selected" : ""}>${s}</option>`).join("")}</select>
+        <button class="ghost small" onclick="openPrep('${id}')">Prepare</button></div>`).join("") :
+        `<p class="meta">Nothing tracked yet. Tap "Apply manually" on an opening to start.</p>`}</div>
+
+    <div class="panel"><h3>🎙 Interview debrief</h3>
+      <p class="meta">Had an interview today? Just say it, e.g. "Today I had my first interview with BEL. They asked about ADC and interrupts. I was weak on RTOS."</p>
+      <div class="mic-row small"><button class="mic" id="dbMic">🎤</button><textarea id="dbText" style="min-height:70px" placeholder="Speak your debrief..."></textarea></div>
+      <div class="row"><button class="primary" id="dbSave">Save debrief</button></div><div id="dbOut"></div></div>
+
+    <div class="panel"><h3>⏰ Upcoming deadlines</h3>
+      ${upcoming.map((m) => { const [uc, ut] = urgency(m.days_left); return `<div class="orow"><div class="t"><b>${esc(m.title)}</b><span class="meta">${esc(m.deadline)}</span></div><span class="urg ${uc}">${ut}</span></div>`; }).join("")}</div>
+
+    <div class="panel"><h3>🔗 Connected accounts</h3>${connHtml()}
+      <p class="meta">GitHub and LinkedIn will auto-update your skills and projects (coming soon).</p></div>`;
+  box.querySelectorAll(".task input").forEach((cb) => cb.onchange = () => {
+    const d = new Set(load(tKey, [])); cb.checked ? d.add(cb.dataset.t) : d.delete(cb.dataset.t); save(tKey, [...d]); renderToday(); });
+  box.querySelectorAll("[data-go]").forEach((b) => b.onclick = (e) => { e.preventDefault(); tasks.find((t) => t.id === b.dataset.go).go(); });
+  $("#dbMic").onclick = () => listen($("#dbMic"), $("#dbText"));
+  addClear($("#dbMic").closest(".mic-row"));
+  $("#dbSave").onclick = () => saveDebrief($("#dbText").value.trim());
+  $("#tRead").onclick = () => speak(`${p.name ? "Hi " + p.name + ". " : ""}You have ${openings.length} suitable openings today. ` +
+    (openings[0] ? `Top one: ${openings[0].title}, ${openings[0].days_left} days left. ` : "") +
+    `Your tasks: ${tasks.map((t) => t.text).join(". ")}.`);
+}
+function connHtml() {
+  const res = load("raah_resume", "");
+  return `<div class="conn"><span class="on">🎤 Voice ✓</span><span class="${res ? "on" : ""}">📄 Resume ${res ? "✓" : "· not added"}</span>
+    <span>🐙 GitHub · coming soon</span><span>💼 LinkedIn · coming soon</span></div>`;
+}
+async function saveDebrief(text) {
+  if (!text) { toast("Speak or type your debrief first."); return; }
+  const t = text.toLowerCase(), id = findOpp(t);
+  const grab = (re) => { const m = text.match(re); return m ? m[1].split(/,| and /i).map((x) => x.trim().replace(/\.$/, "")).filter((x) => x.length > 1) : []; };
+  const asked = grab(/asked (?:me )?(?:about )?([^.]+)/i), weak = grab(/(?:weak (?:on|in|at)|struggled (?:with|on)|couldn'?t answer|could not answer)\s+([^.]+)/i);
+  const e = await api("/api/log", { text }); state.logs.unshift({ ...e, tag: "interview" }); save("raah_logs", state.logs); renderLogs();
+  let msg;
+  if (id) {
+    state.apps[id] = { ...(state.apps[id] || {}), status: "Interview", date: todayKey(),
+      asked: [...new Set([...(state.apps[id]?.asked || []), ...asked])], weak: [...new Set([...(state.apps[id]?.weak || []), ...weak])] };
+    saveApps();
+    const o = oppById(id);
+    msg = `Saved your interview with ${o.org}.` + (weak.length ? ` Next, practise ${weak.join(" and ")}.` : asked.length ? ` Next, practise ${asked[0]}.` : "");
+  } else msg = "Saved your debrief. Mention the company name (for example BEL or DRDO) to link it to an application.";
+  renderToday();
+  $("#dbOut").innerHTML = `<div class="fb">${esc(msg)} ${id ? `<button class="primary small" onclick="openPrep('${id}')">Practise now</button>` : ""}</div>`;
+  speak(msg);
+}
+
 // ---------- daily log ----------
 $("#btnLog").onclick = () => addLog($("#logText").value.trim());
 async function addLog(text) {
   if (!text) return;
   const e = await api("/api/log", { text }); state.logs.unshift(e); save("raah_logs", state.logs);
-  $("#logText").value = ""; renderLogs();
+  $("#logText").value = ""; renderLogs(); renderToday();
   speak(`Logged as ${e.tag}${e.when ? ", " + e.when : ""}.`);
 }
 function renderLogs() {
@@ -456,5 +594,16 @@ function renderLogs() {
     <span>${esc(l.text)}${l.when ? ` <i class="meta">(${esc(l.when)})</i>` : ""}</span>
     <span class="meta" style="margin-left:auto">${esc((l.logged_at || "").replace("T", " "))}</span></li>`).join("");
 }
-renderLogs(); renderOpps();
+renderLogs(); renderOpps(); renderToday();
+(async () => {   // restore saved profile -> dashboard ready on every visit
+  const saved = load("raah_profile", null);
+  if (!saved) return;
+  state.profile = saved;
+  try { state.matches = await api("/api/match", { profile: saved }); } catch { return; }
+  renderProfile(); renderOpps(); renderPrepHome(); renderToday();
+})();
 if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = () => {};
+
+$("#resetDemo").onclick = (e) => { e.preventDefault();
+  try { Object.keys(localStorage).filter((k) => k.startsWith("raah_")).forEach((k) => localStorage.removeItem(k)); } catch {}
+  location.reload(); };

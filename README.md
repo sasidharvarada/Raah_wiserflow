@@ -4,6 +4,8 @@
 
 **Live demo:** _add your Render link here_
 
+**🏠 Today: a personal dashboard.** Each time you open Raah you see a greeting, today's suitable openings with an **Apply manually** button (Raah opens the official or search page; you apply yourself, with no auto-applying), an application tracker (Saved, Applied, Interview, Offer, Rejected), today's 3 tasks, a streak, upcoming deadlines, and a **voice interview debrief** ("Today I had my interview with BEL, they asked about ADC, I was weak on RTOS"). The debrief updates the tracker and suggests what to practise. Your profile is saved in the browser. Connected accounts: Voice ✓, Resume ✓; GitHub and LinkedIn coming soon.
+
 Students and job seekers in India often don't know which government exams and private jobs fit them. Raah lets them **speak** about themselves (Hindi-English mix is fine). It then:
 
 1. **Builds a profile** from speech: branch, year, skills, projects, government/private preference, location and timeline.
