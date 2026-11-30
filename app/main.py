@@ -11,10 +11,12 @@ from datetime import date, datetime
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+
+from app import qbank
 
 ROOT = Path(__file__).resolve().parent.parent
 OPPS = json.loads((ROOT / "data" / "opportunities.json").read_text())
@@ -23,6 +25,10 @@ OPP_BY_ID = {o["id"]: o for o in OPPS}
 LLM_API_KEY = os.getenv("LLM_API_KEY", "").strip()
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://api.groq.com/openai/v1").rstrip("/")
 LLM_MODEL = os.getenv("LLM_MODEL", "llama-3.1-8b-instant")
+# Speech-to-text (Whisper). Uses the same key/base URL by default (Groq gives free Whisper access).
+STT_API_KEY = os.getenv("STT_API_KEY", "").strip() or LLM_API_KEY
+STT_BASE_URL = os.getenv("STT_BASE_URL", "").strip().rstrip("/") or LLM_BASE_URL
+STT_MODEL = os.getenv("STT_MODEL", "whisper-large-v3-turbo")
 
 app = FastAPI(title="Raah")
 
@@ -65,6 +71,15 @@ REGIONS = {
     "north": ["delhi", "noida", "gurgaon", "ncr", "lucknow", "north"],
     "east": ["patna", "bihar", "kolkata", "bengal", "east"],
     "west": ["pune", "mumbai", "maharashtra", "gujarat", "west"],
+}
+# Typical core-subject skills assumed from branch when the user names no skills (short voice input)
+BRANCH_DEFAULT_SKILLS = {
+    "ECE": ["electronics", "digital electronics", "communication", "c"],
+    "EEE": ["electronics", "electrical machines", "power systems", "maths"],
+    "CSE": ["dsa", "java", "sql", "git"],
+    "IT": ["dsa", "sql", "networking", "javascript"],
+    "MECH": ["maths", "general studies"],
+    "CIVIL": ["maths", "general studies"],
 }
 FILLERS = ["um", "uh", "umm", "like", "basically", "actually", "matlab", "you know", "so so"]
 
@@ -135,7 +150,10 @@ def rule_profile(text: str) -> dict:
     nm = re.search(r"(?:my name is|mera naam|naam hai|this is)\s+([a-z]+)", text.lower())
     if nm and nm.group(1) not in {"a", "an", "the", "final", "looking", "doing", "from", "in", "open"}:
         name = nm.group(1).title()
-    return {"name": name, "branch": branch, "year": year, "skills": skills,
+    assumed = False
+    if not skills and branch:
+        skills, assumed = BRANCH_DEFAULT_SKILLS.get(branch, []), True
+    return {"name": name, "branch": branch, "year": year, "skills": skills, "skills_assumed": assumed,
             "projects": projects[:3], "sector": sector,
             "regions": regions, "locations": sorted(set(locs)), "timeline": timeline}
 
@@ -176,18 +194,54 @@ class OppIn(BaseModel):
     opp_id: str
 
 
+class QuestionsIn(BaseModel):
+    profile: dict
+    opp_id: str
+    focus: str = "core"   # core | hr | scenario
+
+
 class AnswerIn(BaseModel):
     opp_id: str
     question: str
     answer: str
+    keys: list = []
+    sample: str = ""
 
 
 # ------------------------------------------------------------------ api ----
 @app.get("/api/status")
 def status():
-    return {"llm": bool(LLM_API_KEY), "mode": "llm" if LLM_API_KEY else "demo",
-            "message": "LLM connected" if LLM_API_KEY else
-            "API key not set - running in browser voice + rule-based demo mode"}
+    stt = bool(STT_API_KEY)
+    if stt and LLM_API_KEY:
+        msg = "AI mode: Whisper speech-to-text + AI matching and feedback"
+    elif stt:
+        msg = "Whisper speech-to-text on · built-in matching and feedback"
+    else:
+        msg = "Free mode: browser voice + built-in matching (works fully without any key)"
+    return {"llm": bool(LLM_API_KEY), "stt": stt, "mode": "ai" if LLM_API_KEY else "free", "message": msg}
+
+
+@app.post("/api/transcribe")
+async def transcribe(audio: UploadFile = File(...), language: str = ""):
+    """Speech-to-text with Whisper (OpenAI-compatible /audio/transcriptions). 503 if no key."""
+    if not STT_API_KEY:
+        raise HTTPException(503, "No speech-to-text key set; browser speech recognition is used instead.")
+    data = await audio.read()
+    if len(data) < 1000:
+        return {"text": ""}
+    form = {"model": STT_MODEL, "response_format": "json",
+            "prompt": "Indian student talking about studies, skills, exams and jobs. May mix Hindi and English."}
+    if language in ("en", "hi"):
+        form["language"] = language
+    try:
+        r = httpx.post(f"{STT_BASE_URL}/audio/transcriptions",
+                       headers={"Authorization": f"Bearer {STT_API_KEY}"},
+                       files={"file": (audio.filename or "speech.webm", data, audio.content_type or "audio/webm")},
+                       data=form, timeout=60)
+        r.raise_for_status()
+        return {"text": r.json().get("text", "").strip()}
+    except Exception as e:
+        raise HTTPException(502, f"Transcription failed: {type(e).__name__}")
 
 
 @app.get("/api/opportunities")
@@ -245,28 +299,47 @@ def sprint(inp: OppIn):
 
 
 @app.post("/api/interview/questions")
-def questions(inp: OppIn):
+def questions(inp: QuestionsIn):
     opp = OPP_BY_ID.get(inp.opp_id)
     if not opp:
         raise HTTPException(404)
     projects = inp.profile.get("projects") or []
-    proj_q = (f"Tell me about your project on {projects[0]}. What was your role and what did you learn?"
-              if projects else "Tell me about one project you are proud of. What was your role?")
-    return {"questions": [
-        "Please introduce yourself in under a minute.",
-        opp["questions"][0], proj_q, opp["questions"][1],
-        f"Why do you want to join {opp['org']} as {opp['title']}?",
-    ]}
+    if inp.focus == "hr":
+        qs = qbank.HR[:]
+        qs[1] = {**qs[1], "q": f"Why do you want to join {opp['org']} as {opp['title']}?"}
+        qs.append(qbank.generic(f"What do you know about {opp['org']} and this role?"))
+    elif inp.focus == "scenario":
+        qs = qbank.SCENARIO[:] + [qbank.generic(opp["questions"][1])]
+    else:
+        qs = [qbank.generic(opp["questions"][0])]
+        for sk in opp["skills"]:
+            for item in qbank.CORE.get(sk, []):
+                if item not in qs and len(qs) < 4:
+                    qs.append(item)
+        if len(qs) < 4:
+            qs.append(qbank.generic(opp["questions"][1]))
+        proj = projects[0] if projects else "a project you are proud of"
+        qs.append({"q": f"Tell me about {('your project on ' + proj) if projects else proj}. What was your role and what did you learn?",
+                   "keys": ["problem", "my role", "how", "result", "learned"],
+                   "sample": "Explain the problem in one line, what you personally built, the key technical choice and "
+                             "why, the result (numbers if possible), and one thing you would improve."})
+    have = set(inp.profile.get("skills", []))
+    return {"focus": inp.focus, "questions": qs[:5],
+            "matched": [s for s in opp["skills"] if s in have],
+            "gaps": [s for s in opp["skills"] if s not in have],
+            "topics": opp.get("topics", []), "links": opp.get("links", []),
+            "deadline": opp["deadline"], "days_left": days_until(opp["deadline"])}
 
 
-def rule_feedback(opp: dict, question: str, answer: str) -> dict:
+def rule_feedback(opp: dict, question: str, answer: str, qkeys=None, sample="") -> dict:
     t = _norm(answer)
     words = len(answer.split())
-    keys = set(opp["skills"]) | set(re.findall(r"[a-z]{5,}", question.lower()))
+    keys = set(k.lower() for k in (qkeys or [])) or (set(opp["skills"]) | set(re.findall(r"[a-z]{5,}", question.lower())))
     hits = [k for k in keys if k in t]
+    missing = [k for k in keys if k not in t]
     fillers = sum(t.count(f" {f} ") for f in FILLERS)
     structure = sum(w in t for w in [" because ", " for example ", " result", " first", " then ", " so "])
-    content = 1 + min(2, len(hits)) + (1 if words >= 40 else 0) + (1 if structure >= 2 else 0)
+    content = 1 + min(2, len(hits) if not qkeys else round(2 * len(hits) / max(1, len(keys)) + 0.4)) + (1 if words >= 40 else 0) + (1 if structure >= 2 else 0)
     clarity = 5 - min(3, fillers // 2) - (1 if words < 20 else 0)
     good, improve = [], []
     if words >= 40:
@@ -274,7 +347,7 @@ def rule_feedback(opp: dict, question: str, answer: str) -> dict:
     else:
         improve.append("Answer is short; aim for 40-90 words.")
     if hits:
-        good.append(f"Used relevant terms: {', '.join(hits[:3])}.")
+        good.append(f"Covered key points: {', '.join(hits[:3])}.")
     else:
         improve.append("Mention key technical terms for this role.")
     if structure >= 2:
@@ -283,9 +356,11 @@ def rule_feedback(opp: dict, question: str, answer: str) -> dict:
         improve.append("Use a simple structure: point, reason, example, result.")
     if fillers >= 2:
         improve.append(f"Reduce filler words ({fillers} found).")
+    if missing and qkeys:
+        improve.insert(0, "Add these points: " + ", ".join(missing[:3]) + ".")
     return {"content": max(1, min(5, content)), "clarity": max(1, min(5, clarity)),
             "good": good or ["You attempted the answer - keep practising."], "improve": improve or ["Great answer."],
-            "sample": "Start with a one-line direct answer, give one reason, add a real example from "
+            "sample": sample or "Start with a one-line direct answer, give one reason, add a real example from "
                       "your own project, and end with the result or what you learned."}
 
 
@@ -294,7 +369,7 @@ def feedback(inp: AnswerIn):
     opp = OPP_BY_ID.get(inp.opp_id)
     if not opp:
         raise HTTPException(404)
-    base = rule_feedback(opp, inp.question, inp.answer)
+    base = rule_feedback(opp, inp.question, inp.answer, inp.keys, inp.sample)
     out = llm_json(
         f"You are a supportive interviewer for the role '{opp['title']}' in India. The candidate answered by voice "
         "(transcript may be Hindi-English mixed). Return JSON: content (1-5), clarity (1-5), good (list of short "
@@ -304,6 +379,42 @@ def feedback(inp: AnswerIn):
     if isinstance(out, dict) and "content" in out:
         base.update({k: out[k] for k in ["content", "clarity", "good", "improve", "sample"] if k in out})
     return base
+
+
+DEMO_RESUME = """PRIYA KUMARI | Final-year B.Tech, Electronics and Communication (ECE) | Patna, Bihar
+Skills: Embedded C, Python, ESP32, Arduino, IoT, MQTT, Digital Electronics, Git, Linux
+Projects:
+- Built an ESP32 smart energy meter with IoT cloud dashboard (MQTT)
+- Made a line-following robot using Arduino and IR sensors
+Interests: government exams (PSU) and private embedded jobs. Preferred: Hyderabad, Bengaluru."""
+
+
+@app.post("/api/resume")
+async def resume(file: UploadFile = File(None), demo: bool = False):
+    """Demo resume parser: TXT or PDF text -> same rule-based profile extractor (+ LLM if key)."""
+    if demo or file is None:
+        text, source = DEMO_RESUME, "demo resume"
+    else:
+        data = await file.read()
+        name = (file.filename or "").lower()
+        text, source = "", file.filename
+        if name.endswith(".pdf"):
+            try:
+                import io
+                from pypdf import PdfReader
+                text = "\n".join((pg.extract_text() or "") for pg in PdfReader(io.BytesIO(data)).pages[:4])
+            except Exception:
+                text = ""
+        else:
+            text = data.decode("utf-8", errors="ignore")
+        if len(text.strip()) < 20:
+            raise HTTPException(422, "Couldn't read text from this file. Try a text-based PDF or TXT, or use the demo resume.")
+    prof = profile(TextIn(text=text[:6000]))
+    if not prof.get("name"):
+        first = text.strip().splitlines()[0].split("|")[0].strip()
+        if 1 <= len(first.split()) <= 3 and first.replace(" ", "").isalpha():
+            prof["name"] = first.title()
+    return {"source": source, "chars": len(text), "preview": text[:400], "profile": prof}
 
 
 @app.post("/api/log")

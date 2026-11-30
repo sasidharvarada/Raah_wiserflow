@@ -9,7 +9,15 @@
 <body>
 <header>
   <div class="brand"><span class="logo">राह</span> Raah <small>Speak your way to the right exam or job</small></div>
-  <div id="banner" class="banner"></div>
+  <div class="bar">
+    <div id="banner" class="banner"></div>
+    <label class="lang">Speaking in
+      <select id="lang"><option value="en-IN">English / Hinglish</option><option value="hi-IN">हिंदी (Hindi)</option></select>
+    </label>
+  </div>
+  <div id="listenPill" class="pill" hidden></div>
+  <div class="cmd mic-row small"><button class="mic" data-target="cmdText" data-auto="cmd" title="Voice command">🎤</button>
+    <input id="cmdText" placeholder='Voice command: "mock interview for BEL", "show green government exams", "plan sprint for Edge AI"'></div>
 </header>
 
 <nav>
@@ -33,6 +41,16 @@
       <button id="btnProfile" class="primary">Build my profile</button>
       <button id="btnDemo" class="ghost">Use demo student</button>
     </div>
+    <div class="resume">
+      <b>📄 Or start from your resume</b> <span class="meta">(demo: text PDF or TXT)</span>
+      <div class="row">
+        <label class="ghost filebtn">Upload resume<input type="file" id="resumeFile" accept=".pdf,.txt" hidden></label>
+        <button id="btnDemoResume" class="ghost">Use demo resume</button>
+        <button class="ghost soon" disabled title="Coming soon">🔗 GitHub · coming soon</button>
+        <button class="ghost soon" disabled title="Coming soon">🔗 LinkedIn · coming soon</button>
+      </div>
+      <div id="resumeInfo" class="meta"></div>
+    </div>
     <div id="profileCards" class="cards"></div>
   </section>
 
@@ -42,7 +60,7 @@
     <p class="hint">Fit is a guide, not a final judgement. You decide. <em>(Demo dataset: sample listings for this prototype.)</em></p>
     <div class="mic-row small">
       <button class="mic" data-target="filterText" data-auto="filter">🎤</button>
-      <input id="filterText" placeholder='Say a filter, e.g. "show only green government exams in south India"'>
+      <input id="filterText" placeholder='Try: "show green government exams" or "mock interview for BEL"'>
     </div>
     <div class="row filters">
       <select id="fType"><option value="">All types</option><option value="government">Government</option><option value="private">Private</option></select>
@@ -64,7 +82,6 @@
   <!-- INTERVIEW -->
   <section id="interview" class="tab">
     <h2>Voice mock interview</h2>
-    <p class="hint">Pick a role on the Opportunities tab and tap "Mock interview". The interviewer speaks; you answer out loud.</p>
     <div id="ivBox"></div>
   </section>
 
@@ -82,7 +99,7 @@
   </section>
 </main>
 
-<footer>Raah · Build for Bharat prototype · Voice: browser Web Speech API (en-IN)</footer>
+<footer>Raah · Build for Bharat prototype · Voice: Whisper (AI mode) or browser speech (Free mode)</footer>
 <script src="/static/app.js"></script>
 </body>
 </html>
