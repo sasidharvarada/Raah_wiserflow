@@ -1,0 +1,12 @@
+services:
+  raah:
+    build: .
+    container_name: raah
+    ports:
+      - "8000:8000"
+    environment:
+      # All optional. If empty, the app runs in browser-voice + rule-based demo mode.
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_BASE_URL=${LLM_BASE_URL:-https://api.groq.com/openai/v1}
+      - LLM_MODEL=${LLM_MODEL:-llama-3.1-8b-instant}
+    restart: unless-stopped

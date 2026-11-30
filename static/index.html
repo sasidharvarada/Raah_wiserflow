@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raah - voice-first career & exam companion</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo">राह</span> Raah <small>Speak your way to the right exam or job</small></div>
+  <div id="banner" class="banner"></div>
+</header>
+
+<nav>
+  <button data-tab="profile" class="active">1. Profile</button>
+  <button data-tab="opps">2. Opportunities</button>
+  <button data-tab="sprint">3. Sprint</button>
+  <button data-tab="interview">4. Mock interview</button>
+  <button data-tab="log">5. Daily log</button>
+</nav>
+
+<main>
+  <!-- PROFILE -->
+  <section id="profile" class="tab active">
+    <h2>Tell me about yourself</h2>
+    <p class="hint">Say what you studied, what you've built, whether you want government exams, private jobs or both, where, and your timeline. Hindi-English mix is fine.</p>
+    <div class="mic-row">
+      <button class="mic" data-target="profileText">🎤</button>
+      <textarea id="profileText" placeholder="Tap the mic and speak... (or type here)"></textarea>
+    </div>
+    <div class="row">
+      <button id="btnProfile" class="primary">Build my profile</button>
+      <button id="btnDemo" class="ghost">Use demo student</button>
+    </div>
+    <div id="profileCards" class="cards"></div>
+  </section>
+
+  <!-- OPPORTUNITIES -->
+  <section id="opps" class="tab">
+    <h2>Your opportunities</h2>
+    <p class="hint">Fit is a guide, not a final judgement. You decide. <em>(Demo dataset: sample listings for this prototype.)</em></p>
+    <div class="mic-row small">
+      <button class="mic" data-target="filterText" data-auto="filter">🎤</button>
+      <input id="filterText" placeholder='Say a filter, e.g. "show only green government exams in south India"'>
+    </div>
+    <div class="row filters">
+      <select id="fType"><option value="">All types</option><option value="government">Government</option><option value="private">Private</option></select>
+      <select id="fFit"><option value="">All fits</option><option value="green">Green</option><option value="orange">Orange</option><option value="red">Red</option></select>
+      <select id="fRegion"><option value="">All regions</option><option value="south">South</option><option value="north">North</option><option value="east">East</option><option value="west">West</option></select>
+      <button id="btnClear" class="ghost">Clear</button>
+    </div>
+    <div id="summary" class="summary"></div>
+    <div id="oppList" class="list"></div>
+  </section>
+
+  <!-- SPRINT -->
+  <section id="sprint" class="tab">
+    <h2>Gap-closing sprint</h2>
+    <p class="hint">Pick an Orange opportunity on the Opportunities tab and tap "Plan sprint".</p>
+    <div id="sprintBox"></div>
+  </section>
+
+  <!-- INTERVIEW -->
+  <section id="interview" class="tab">
+    <h2>Voice mock interview</h2>
+    <p class="hint">Pick a role on the Opportunities tab and tap "Mock interview". The interviewer speaks; you answer out loud.</p>
+    <div id="ivBox"></div>
+  </section>
+
+  <!-- LOG -->
+  <section id="log" class="tab">
+    <h2>Daily voice log</h2>
+    <p class="hint">Quick updates like "Applied to 3 jobs today" or "Interview with BEL on Monday".</p>
+    <div class="mic-row small">
+      <button class="mic" data-target="logText" data-auto="log">🎤</button>
+      <input id="logText" placeholder="Speak an update...">
+      <button id="btnLog" class="primary">Add</button>
+    </div>
+    <div id="logStats" class="summary"></div>
+    <ul id="logList" class="timeline"></ul>
+  </section>
+</main>
+
+<footer>Raah · Build for Bharat prototype · Voice: browser Web Speech API (en-IN)</footer>
+<script src="/static/app.js"></script>
+</body>
+</html>
